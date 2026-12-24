@@ -16,7 +16,7 @@ from app.models.mandate import Mandate
 from app.models.product import Product
 from app.models.validation_result import ValidationRule
 from app.razorpay_client.checkout import create_order
-from app.registry.mandate_registry import get_mandate, issue_mandate, list_mandates, record_spend
+from app.registry.mandate_registry import get_mandate, issue_mandate, list_mandates, reserve_spend
 from app.scenarios.demo_scenarios import build_scenarios
 from app.scenarios.stress_cases import build_stress_cases
 from app.upsell.decision_engine import make_decision
@@ -153,11 +153,23 @@ def decide(request: DecisionRequest):
         # Checked against cumulative spend, not this purchase alone - the
         # real budget_max is unchanged, but what's weighed against it is
         # everything already spent on this mandate plus this transaction.
+        # What gets reserved is this transaction's own amount, never that
+        # running total.
         decision = make_decision(
-            effective_mandate, request.transaction, already_spent=registry_mandate["budget_spent"]
+            effective_mandate,
+            request.transaction,
+            already_spent=registry_mandate["budget_spent"],
+            reserve_budget=lambda: reserve_spend(request.mandate_id, request.transaction.amount),
         )
 
-        if not decision.validation.approved and decision.validation.violated_rule == ValidationRule.BUDGET_EXCEEDED:
+        total_with_this = registry_mandate["budget_spent"] + request.transaction.amount
+        if (
+            decision.validation.violated_rule == ValidationRule.BUDGET_EXCEEDED
+            # Otherwise the balance read above did cover this purchase and a
+            # simultaneous one got there first, so these figures would be
+            # wrong. That decline already carries its own explanation.
+            and total_with_this > registry_mandate["budget_max"]
+        ):
             # validate_mandate's generic message talks about "the
             # transaction amount" - correct, but confusing here since that
             # amount is the cumulative check total, not what the buyer
@@ -166,7 +178,7 @@ def decide(request: DecisionRequest):
             # Active Mandates tab.
             clearer_detail = (
                 f"This purchase of ₹{request.transaction.amount:,.2f} would bring total spend on "
-                f"mandate {request.mandate_id} to ₹{registry_mandate['budget_spent'] + request.transaction.amount:,.2f}, "
+                f"mandate {request.mandate_id} to ₹{total_with_this:,.2f}, "
                 f"exceeding its ₹{registry_mandate['budget_max']:,.2f} budget "
                 f"(₹{registry_mandate['budget_remaining']:,.2f} remained before this attempt)."
             )
@@ -196,13 +208,6 @@ def decide(request: DecisionRequest):
             # failures like this visible rather than silent.
             razorpay_status = "failed"
             razorpay_detail = str(exc)
-
-        if request.mandate_id is not None:
-            # Drawn down by the real transaction amount, not the cumulative
-            # check total used above - budget_spent should only ever hold
-            # what was actually spent, never a running total of a running
-            # total.
-            record_spend(request.mandate_id, request.transaction.amount)
 
     log_decision(
         mandate=log_mandate,

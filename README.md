@@ -37,7 +37,9 @@ propose at most one upsell from the real catalog, or none at all.
 3. **Tracks a mandate's real budget over time, not just per purchase.**
    A mandate can be issued once through the registry and charged against
    by id across several separate purchases, with its budget drawn down
-   cumulatively — closing the gap a fresh-mandate-per-call design can't:
+   cumulatively and reserved before any LLM or Razorpay call, so
+   simultaneous purchases can't overspend it — closing the gap a
+   fresh-mandate-per-call design can't:
    an agent staying under a per-purchase cap across several small
    purchases while blowing right past the mandate's real total. Every
    demo scenario, the custom mandate builder, and the whole stress-test
@@ -138,7 +140,7 @@ backend/
                                  registry, and stress-run tables all live here
   scripts/
     buyer_agent_simulator.py  Queries the catalog, runs the 5 demo scenarios against /decide
-  tests/                       108 tests
+  tests/                       113 tests
 frontend/
   dashboard.py                Streamlit app: Trust + Growth + Live demo + Stress test +
                                Active mandates (tabs)
@@ -222,7 +224,7 @@ Both drive the same five scenarios, defined once in
 ## Testing
 
 ```bash
-cd backend && pytest    # 108 tests
+cd backend && pytest    # 113 tests
 cd frontend && pytest   # 59 tests
 ```
 

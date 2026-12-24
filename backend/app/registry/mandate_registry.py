@@ -132,17 +132,24 @@ def list_mandates() -> List[Dict[str, Any]]:
     return [_with_computed_fields(dict(row)) for row in rows]
 
 
-def record_spend(mandate_id: str, amount: float) -> None:
-    """Draw down a mandate's persisted budget after an approved purchase.
+def reserve_spend(mandate_id: str, amount: float) -> bool:
+    """Claim part of a mandate's budget, if what's left still covers it.
 
-    Called only for a transaction the validator has already approved -
-    a declined one never reaches here, so budget_spent only ever reflects
-    purchases that genuinely happened against this mandate, the same way
-    the audit log only records what the pipeline actually did.
+    Returns False, changing nothing, when the budget can't cover the amount.
+
+    The check and the draw-down are one UPDATE on purpose. Reading the
+    balance first and writing it afterwards leaves a gap in which other
+    requests see the same old balance and all get approved. SQLite runs one
+    write at a time, so each request here is checked against the total the
+    previous one left behind.
     """
     with closing(_get_connection()) as connection:
-        connection.execute(
-            "UPDATE mandates SET budget_spent = budget_spent + ? WHERE mandate_id = ?",
-            (amount, mandate_id),
+        cursor = connection.execute(
+            """
+            UPDATE mandates SET budget_spent = budget_spent + ?
+            WHERE mandate_id = ? AND budget_spent + ? <= budget_max
+            """,
+            (amount, mandate_id, amount),
         )
         connection.commit()
+    return cursor.rowcount == 1
