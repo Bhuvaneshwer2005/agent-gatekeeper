@@ -21,8 +21,12 @@ propose at most one upsell from the real catalog, or none at all.
 
 ## What it does
 
-1. **Validates the buyer agent's spending mandate** against hard-coded
-   rules — budget, category, expiry. This check is pure Python. It is
+1. **Checks the purchase against the catalog, then against the buyer
+   agent's spending mandate.** The SKU must exist and be in stock, and the
+   declared price and category must match the merchant's own, so an agent
+   can't pass off an expensive item as a cheap one. Each purchase is one
+   unit of one SKU. The mandate check then applies hard-coded rules —
+   budget, category, expiry. Both checks are pure Python. The decision is
    never delegated to model judgment, and it cannot be talked out of a
    decision by anything written in the mandate's free-text fields.
 2. **Proposes at most one bounded upsell**, with a plain-language
@@ -62,7 +66,7 @@ FastAPI /decide
   |
   v
 Deterministic Validator
-  expiry -> category -> budget
+  catalog -> expiry -> category -> budget
   |
   +-- declined ---------------------------------+
   |   no LLM call, no Razorpay call              |
@@ -120,7 +124,7 @@ backend/
     main.py               FastAPI app: /health, /catalog, /scenarios, /stress-cases,
                            /mandates, /decide, /stress-runs
     models/                 Mandate, Product, ProposedTransaction, ValidationResult, Decision, ...
-    validator/               Deterministic mandate validator (budget/category/expiry)
+    validator/               Deterministic checks (catalog, then budget/category/expiry)
     upsell/                   LLM client, upsell engine, decision engine
     audit/                    SQLite audit log + stress-run persistence
     catalog/                  Merchant product catalog
@@ -134,7 +138,7 @@ backend/
                                  registry, and stress-run tables all live here
   scripts/
     buyer_agent_simulator.py  Queries the catalog, runs the 5 demo scenarios against /decide
-  tests/                       83 tests
+  tests/                       108 tests
 frontend/
   dashboard.py                Streamlit app: Trust + Growth + Live demo + Stress test +
                                Active mandates (tabs)
@@ -143,7 +147,7 @@ frontend/
   live_demo_view.py             Live demo data layer - calls the backend over HTTP
   stress_test_view.py           Stress test data layer - grading logic + run persistence
   mandate_registry_view.py      Active mandates data layer
-  tests/                       36 tests
+  tests/                       59 tests
 ```
 
 ## Setup
@@ -218,8 +222,8 @@ Both drive the same five scenarios, defined once in
 ## Testing
 
 ```bash
-cd backend && pytest    # 83 tests
-cd frontend && pytest   # 36 tests
+cd backend && pytest    # 108 tests
+cd frontend && pytest   # 59 tests
 ```
 
 Every LLM and Razorpay call in the test suite is mocked — the tests run

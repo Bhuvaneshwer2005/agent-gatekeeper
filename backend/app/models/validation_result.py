@@ -13,6 +13,9 @@ from pydantic import BaseModel, Field
 class ValidationRule(str, Enum):
     """Rules the validator checks. Values double as the audit-log reason code."""
 
+    UNKNOWN_SKU = "unknown_sku"
+    CATALOG_MISMATCH = "catalog_mismatch"
+    OUT_OF_STOCK = "out_of_stock"
     MANDATE_EXPIRED = "mandate_expired"
     CATEGORY_NOT_ALLOWED = "category_not_allowed"
     BUDGET_EXCEEDED = "budget_exceeded"

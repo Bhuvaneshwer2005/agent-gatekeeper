@@ -541,8 +541,8 @@ with demo_tab:
             custom_product = sku_choices[custom_sku_label]
             # Keyed on the SKU so switching items resets the amount to that
             # item's real price instead of carrying over a stale one - the
-            # field stays editable so a budget violation can still be forced
-            # deliberately.
+            # field stays editable so you can play an agent that lies about
+            # the price and watch the catalog check refuse it.
             custom_amount = st.number_input(
                 "Transaction amount (INR)",
                 min_value=0.01,

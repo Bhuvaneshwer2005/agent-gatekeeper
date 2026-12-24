@@ -18,6 +18,9 @@ BLOCKED = "blocked"
 INFO = "info"
 
 RULE_LABELS = {
+    "unknown_sku": "item not in the catalog",
+    "catalog_mismatch": "price or category doesn't match the catalog",
+    "out_of_stock": "out of stock",
     "mandate_expired": "mandate expired",
     "category_not_allowed": "category not allowed",
     "budget_exceeded": "budget exceeded",
@@ -64,7 +67,7 @@ def run_scenario(base_url: str, scenario: Dict[str, Any], timeout: float = 40.0)
 def derive_steps(decision: Dict[str, Any]) -> List[Dict[str, str]]:
     """Turn a /decide response into the ordered pipeline steps to display.
 
-    The validator checks expiry, then category, then budget, and returns on
+    The backend checks the catalog, then expiry, category and budget, and returns on
     the first failure - so a decline tells us the failing rule but says
     nothing about the checks that never ran. Rather than invent results for
     those, a decline shows only the rule that actually fired.
@@ -81,6 +84,7 @@ def derive_steps(decision: Dict[str, Any]) -> List[Dict[str, str]]:
         steps.append({"status": OK, "label": "audit row written", "detail": ""})
         return steps
 
+    steps.append({"status": OK, "label": "price and category match the catalog", "detail": ""})
     steps.append({"status": OK, "label": "expiry valid", "detail": ""})
     steps.append({"status": OK, "label": "category allowed", "detail": ""})
     steps.append({"status": OK, "label": "within budget", "detail": validation.get("detail", "")})
