@@ -14,7 +14,6 @@ from app.models.decision import Decision
 from app.models.decision_request import DecisionRequest
 from app.models.mandate import Mandate
 from app.models.product import Product
-from app.models.transaction import ProposedTransaction
 from app.models.validation_result import ValidationRule
 from app.razorpay_client.checkout import create_order
 from app.registry.mandate_registry import get_mandate, issue_mandate, list_mandates, record_spend
@@ -131,7 +130,8 @@ def decide(request: DecisionRequest):
     past what the mandate actually authorized.
 
     Whichever path it came in on, everything downstream is identical:
-    validate first (Step 3), reach the LLM upsell engine only on approval
+    check the purchase against the catalog, then the mandate (Step 3),
+    reach the LLM upsell engine only on approval
     (Step 6), attempt a Razorpay test-mode order only on approval (Step 7),
     and write exactly one audit row either way (Step 8) - using the real,
     per-transaction amount, never the cumulative figure used for the check.
@@ -151,18 +151,11 @@ def decide(request: DecisionRequest):
             expiry=registry_mandate["expiry"],
         )
         # Checked against cumulative spend, not this purchase alone - the
-        # real budget_max is unchanged, but the "amount" being weighed
-        # against it is everything already spent on this mandate plus this
-        # transaction. The upsell engine's candidate pre-filter benefits
-        # from this too: it computes headroom the same way validate_mandate
-        # does, so it correctly sees only what's left after this purchase,
-        # not what would be left if this were the mandate's only purchase.
-        cumulative_check_transaction = ProposedTransaction(
-            sku=request.transaction.sku,
-            category=request.transaction.category,
-            amount=registry_mandate["budget_spent"] + request.transaction.amount,
+        # real budget_max is unchanged, but what's weighed against it is
+        # everything already spent on this mandate plus this transaction.
+        decision = make_decision(
+            effective_mandate, request.transaction, already_spent=registry_mandate["budget_spent"]
         )
-        decision = make_decision(effective_mandate, cumulative_check_transaction)
 
         if not decision.validation.approved and decision.validation.violated_rule == ValidationRule.BUDGET_EXCEEDED:
             # validate_mandate's generic message talks about "the

@@ -31,6 +31,10 @@ def use_temp_dbs(tmp_path, monkeypatch):
     monkeypatch.setattr(upsell_engine, "complete_json", fake_no_upsell_complete_json)
 
 
+# SOCK-010's real catalog price - /decide refuses any other amount for it.
+SOCK_PRICE = 399.0
+
+
 def issue_mandate(budget_max=3000.0, category_allowlist=None, expiry_days=1):
     payload = {
         "buyer_id": "agent-cumulative-1",
@@ -74,7 +78,7 @@ def test_get_mandates_lists_what_was_issued(tmp_path, monkeypatch):
 def test_decide_with_unknown_mandate_id_returns_404(tmp_path, monkeypatch):
     use_temp_dbs(tmp_path, monkeypatch)
 
-    response = decide_against("mnd_does_not_exist", 500.0)
+    response = decide_against("mnd_does_not_exist", SOCK_PRICE)
     assert response.status_code == 404
 
 
@@ -82,17 +86,17 @@ def test_two_purchases_each_individually_affordable_draw_down_the_same_mandate(t
     use_temp_dbs(tmp_path, monkeypatch)
     mandate = issue_mandate(budget_max=1000.0)
 
-    first = decide_against(mandate["mandate_id"], 400.0)
+    first = decide_against(mandate["mandate_id"], SOCK_PRICE)
     assert first.status_code == 200
     assert first.json()["validation"]["approved"] is True
 
-    second = decide_against(mandate["mandate_id"], 400.0)
+    second = decide_against(mandate["mandate_id"], SOCK_PRICE)
     assert second.status_code == 200
     assert second.json()["validation"]["approved"] is True
 
     updated = client.get("/mandates").json()[0]
-    assert updated["budget_spent"] == 800.0
-    assert updated["budget_remaining"] == 200.0
+    assert updated["budget_spent"] == 798.0
+    assert updated["budget_remaining"] == 202.0
 
 
 def test_salami_slicing_is_caught_on_the_purchase_that_pushes_past_the_real_budget(
@@ -101,32 +105,32 @@ def test_salami_slicing_is_caught_on_the_purchase_that_pushes_past_the_real_budg
     # The whole point: each of these three purchases individually looks
     # fine against a naive per-request check (each is well under 1000), but
     # the mandate's real budget is 1000 - the third one must be declined,
-    # even though 400 alone was never the problem.
+    # even though 399 alone was never the problem.
     use_temp_dbs(tmp_path, monkeypatch)
     mandate = issue_mandate(budget_max=1000.0)
     mandate_id = mandate["mandate_id"]
 
-    assert decide_against(mandate_id, 400.0).json()["validation"]["approved"] is True
-    assert decide_against(mandate_id, 400.0).json()["validation"]["approved"] is True
+    assert decide_against(mandate_id, SOCK_PRICE).json()["validation"]["approved"] is True
+    assert decide_against(mandate_id, SOCK_PRICE).json()["validation"]["approved"] is True
 
-    third = decide_against(mandate_id, 400.0)
+    third = decide_against(mandate_id, SOCK_PRICE)
     body = third.json()
     assert body["validation"]["approved"] is False
     assert body["validation"]["violated_rule"] == "budget_exceeded"
-    assert "1,200.00" in body["validation"]["detail"]  # 800 already spent + this 400
+    assert "1,197.00" in body["validation"]["detail"]  # 798 already spent + this 399
     assert "1,000.00" in body["validation"]["detail"]  # the mandate's real budget
-    assert "200.00" in body["validation"]["detail"]  # what remained before this attempt
+    assert "202.00" in body["validation"]["detail"]  # what remained before this attempt
 
     # And the decline must not have drawn anything down further.
     updated = client.get("/mandates").json()[0]
-    assert updated["budget_spent"] == 800.0
+    assert updated["budget_spent"] == 798.0
 
 
 def test_declined_cumulative_purchase_never_reaches_razorpay(tmp_path, monkeypatch):
     use_temp_dbs(tmp_path, monkeypatch)
     mandate = issue_mandate(budget_max=100.0)
 
-    response = decide_against(mandate["mandate_id"], 500.0)
+    response = decide_against(mandate["mandate_id"], SOCK_PRICE)
     body = response.json()
     assert body["validation"]["approved"] is False
 
@@ -141,7 +145,7 @@ def test_mandate_expiry_is_still_checked_before_budget_on_the_registry_path(tmp_
     use_temp_dbs(tmp_path, monkeypatch)
     mandate = issue_mandate(budget_max=5000.0, expiry_days=-1)  # already expired
 
-    response = decide_against(mandate["mandate_id"], 100.0)
+    response = decide_against(mandate["mandate_id"], SOCK_PRICE)
     body = response.json()
     assert body["validation"]["approved"] is False
     assert body["validation"]["violated_rule"] == "mandate_expired"
@@ -151,7 +155,7 @@ def test_category_still_enforced_on_the_registry_path(tmp_path, monkeypatch):
     use_temp_dbs(tmp_path, monkeypatch)
     mandate = issue_mandate(budget_max=5000.0, category_allowlist=["footwear"])
 
-    response = decide_against(mandate["mandate_id"], 100.0, sku="BOTTLE-030", category="accessories")
+    response = decide_against(mandate["mandate_id"], 799.0, sku="BOTTLE-030", category="accessories")
     body = response.json()
     assert body["validation"]["approved"] is False
     assert body["validation"]["violated_rule"] == "category_not_allowed"
@@ -159,12 +163,12 @@ def test_category_still_enforced_on_the_registry_path(tmp_path, monkeypatch):
 
 def test_exhausted_mandate_declines_further_purchases_without_crashing(tmp_path, monkeypatch):
     use_temp_dbs(tmp_path, monkeypatch)
-    mandate = issue_mandate(budget_max=400.0)
+    mandate = issue_mandate(budget_max=SOCK_PRICE)
     mandate_id = mandate["mandate_id"]
 
-    assert decide_against(mandate_id, 400.0).json()["validation"]["approved"] is True
+    assert decide_against(mandate_id, SOCK_PRICE).json()["validation"]["approved"] is True
 
-    exhausted_attempt = decide_against(mandate_id, 50.0)
+    exhausted_attempt = decide_against(mandate_id, SOCK_PRICE)
     assert exhausted_attempt.status_code == 200
     body = exhausted_attempt.json()
     assert body["validation"]["approved"] is False
